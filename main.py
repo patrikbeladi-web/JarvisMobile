@@ -8,90 +8,97 @@ from kivy.uix.textinput import TextInput
 from kivy.clock import Clock
 import requests
 import threading
-import time
+from plyer import stt, tts
 
 class JarvisMobile(App):
     def build(self):
-        self.title = "JARVIS Terminal"
-        layout = BoxLayout(orientation='vertical', padding=10, spacing=10)
+        self.title = "JARVIS Terminal v1.4"
+        layout = BoxLayout(orientation='vertical', padding=20, spacing=15)
 
-        # Stavová lišta
+        # Horní status bar
         self.status_label = Label(
-            text="[color=00ff00]SYSTÉM AKTIVNÍ[/color]", 
-            size_hint_y=0.05, 
-            markup=True
+            text="[b][color=00ff00]SYSTÉM AKTIVNÍ[/color][/b]", 
+            size_hint_y=0.05, markup=True
         )
         layout.add_widget(self.status_label)
 
-        # Terminál
-        self.scroll = ScrollView(size_hint=(1, 0.75))
+        # Hlavní okno s automatickým zalamováním textu
+        self.scroll = ScrollView(size_hint=(1, 0.7))
         self.response_label = Label(
-            text="[color=00ccff]JARVIS:[/color] Startuji systémy, pane...",
-            size_hint_y=None, halign='left', valign='top', markup=True, padding=(10, 10)
+            text="[color=00ccff]JARVIS:[/color] Čekám na vaše rozkazy, pane. Nyní i hlasem.",
+            size_hint_y=None,
+            halign='left',
+            valign='top',
+            markup=True,
+            # KLÍČOVÁ OPRAVA: Text se zalomí podle šířky obrazovky
+            text_size=(kivy.core.window.Window.width - 40, None)
         )
         self.response_label.bind(texture_size=self.response_label.setter('size'))
         self.scroll.add_widget(self.response_label)
         layout.add_widget(self.scroll)
 
-        # Vstup
+        # Tlačítko pro MLUVENÍ
+        self.mic_btn = Button(
+            text="[b]POVEDZTE ROZKAZ[/b]",
+            size_hint=(1, 0.15),
+            background_color=(0, 0.6, 1, 1),
+            markup=True
+        )
+        self.mic_btn.bind(on_release=self.start_listening)
+        layout.add_widget(self.mic_btn)
+
+        # Záložní textové pole
         self.input_text = TextInput(
-            hint_text="Příkaz...", size_hint=(1, 0.1), multiline=False,
+            hint_text="Nebo pište zde...", size_hint=(1, 0.1), multiline=False,
             background_color=(0.1, 0.1, 0.1, 1), foreground_color=(1, 1, 1, 1)
         )
-        self.input_text.bind(on_text_validate=self.send_command)
+        self.input_text.bind(on_text_validate=self.send_text)
         layout.add_widget(self.input_text)
 
-        # Tlačítko
-        btn = Button(text="ODESLAT", size_hint=(1, 0.1), background_color=(0, 0.4, 0.6, 1))
-        btn.bind(on_release=self.send_command)
-        layout.add_widget(btn)
-
-        # JARVIS: Klíčová pojistka - spustíme síť až za 1 vteřinu po startu UI
-        Clock.schedule_once(self.deferred_start, 1)
-        
         return layout
 
-    def deferred_start(self, dt):
-        """ JARVIS: Bezpečný start síťových služeb """
-        self.response_label.text += "\n[color=00ccff]JARVIS:[/color] Spojení na portu 5000 navázáno."
-        # Zde vyměňte 'vasi_ntfy_id' za váš skutečný topic
-        threading.Thread(target=self.ntfy_listener, args=("jarvis_patrik_brno_2026",), daemon=True).start()
+    def start_listening(self, instance):
+        """ JARVIS: Zapne mikrofon Androidu """
+        try:
+            self.response_label.text += "\n\n[b]SYSTÉM:[/b] Naslouchám..."
+            stt.start()
+            # Počkáme na výsledek (v reálné aplikaci by to chtělo callback)
+            Clock.schedule_once(self.check_voice_results, 3)
+        except Exception as e:
+            self.response_label.text += f"\n[b]CHYBA:[/b] Mikrofon selhal: {e}"
 
-    def send_command(self, instance):
+    def check_voice_results(self, dt):
+        if stt.results:
+            voice_text = stt.results[0]
+            self.send_to_server(voice_text)
+
+    def send_text(self, instance):
         text = self.input_text.text
-        if not text: return
-        self.input_text.text = ""
+        if text:
+            self.input_text.text = ""
+            self.send_to_server(text)
+
+    def send_to_server(self, text):
         self.response_label.text += f"\n\n[b]VY:[/b] {text}"
-        
         url = "http://100.122.254.86:5000/ask"
         payload = {"prompt": text}
-        threading.Thread(target=self._post_to_server, args=(url, payload)).start()
+        threading.Thread(target=self._async_request, args=(url, payload)).start()
 
-    def _post_to_server(self, url, payload):
+    def _async_request(self, url, payload):
         try:
             res = requests.post(url, json=payload, timeout=10)
-            ans = res.json().get("response", "Chyba formátu.")
-            Clock.schedule_once(lambda dt: self._update_response(ans))
+            ans = res.json().get("response", "Chyba odpovědi.")
+            Clock.schedule_once(lambda dt: self._process_response(ans))
         except:
-            Clock.schedule_once(lambda dt: self._update_response("Server neodpovídá."))
+            Clock.schedule_once(lambda dt: self._process_response("Server je offline."))
 
-    def _update_response(self, text):
+    def _process_response(self, text):
         self.response_label.text += f"\n\n[color=00ccff][b]JARVIS:[/b][/color] {text}"
-
-    def ntfy_listener(self, topic):
-        url = f"https://ntfy.sh/{topic}/raw"
-        while True:
-            try:
-                with requests.get(url, stream=True, timeout=None) as r:
-                    for line in r.iter_lines():
-                        if line:
-                            msg = line.decode('utf-8')
-                            Clock.schedule_once(lambda dt, m=msg: self._display_ntfy(m))
-            except:
-                time.sleep(5)
-
-    def _display_ntfy(self, message):
-        self.response_label.text += f"\n\n[color=ff3333][b]OZNÁMENÍ:[/b][/color] {message}"
+        # JARVIS: Teď budu i mluvit!
+        try:
+            tts.speak(text)
+        except:
+            pass
 
 if __name__ == '__main__':
     JarvisMobile().run()
