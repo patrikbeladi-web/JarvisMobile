@@ -5,19 +5,30 @@ on:
 
 jobs:
   build-android:
-    runs-on: ubuntu-latest
+    # JARVIS: Zde držíme stabilní systém, aby nám nezmizely knihovny pod rukama
+    runs-on: ubuntu-22.04 
+
     steps:
       - name: Checkout repozitare
         uses: actions/checkout@v4
 
-      - name: Instalace stavebnich nastroju
-        run: |
-          sudo apt update
-          sudo apt install -y git zip unzip openjdk-17-jdk python3-pip autoconf libtool pkg-config zlib1g-dev libncurses5-dev libncursesw5-dev libtinfo5 cmake libffi-dev libssl-dev
-          pip3 install --user --upgrade buildozer cython virtualenv
+      - name: Nastaveni cisteho Pythonu
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
 
-      - name: Kompilace pres Buildozer (s automatickym souhlasem)
-        run: yes | ~/.local/bin/buildozer android debug
+      - name: Instalace systemovych zavislosti
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y build-essential libltdl-dev libffi-dev libssl-dev libncurses-dev zip unzip openjdk-17-jdk autoconf libtool pkg-config zlib1g-dev cmake
+          
+      - name: Instalace Buildozeru
+        run: |
+          pip install --upgrade pip
+          pip install buildozer cython virtualenv
+
+      - name: Kompilace pres Buildozer
+        run: yes | buildozer android debug
 
       - name: Nahrani hotoveho APK
         uses: actions/upload-artifact@v4
