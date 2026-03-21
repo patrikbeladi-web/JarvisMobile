@@ -5,7 +5,6 @@ on:
 
 jobs:
   build-android:
-    # JARVIS: Zde držíme stabilní systém, aby nám nezmizely knihovny pod rukama
     runs-on: ubuntu-22.04 
 
     steps:
@@ -25,7 +24,8 @@ jobs:
       - name: Instalace Buildozeru
         run: |
           pip install --upgrade pip
-          pip install buildozer cython virtualenv
+          # JARVIS: Zde je ta klicova oprava. Vnucujeme starou verzi Cythonu.
+          pip install buildozer "Cython==0.29.33" virtualenv
 
       - name: Kompilace pres Buildozer
         run: yes | buildozer android debug
