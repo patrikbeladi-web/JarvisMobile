@@ -26,8 +26,9 @@ path works, but responses show `Server je offline.`
 
 ### Connecting to the real "Jarvis Pi" backend
 
-`100.122.254.86` is a **Tailscale** address (Raspberry Pi on the owner's tailnet). To reach it from
-a Cloud Agent VM, Tailscale must run in **userspace networking mode** (the default TUN mode does not
+The backend is a **Tailscale** node named `jarvis`. Its current tailnet IP is **`100.87.255.54`**;
+note that `main.py` still hardcodes an older address (`100.122.254.86`). To reach the Pi from a
+Cloud Agent VM, Tailscale must run in **userspace networking mode** (the default TUN mode does not
 work in these VMs):
 
 ```bash
@@ -39,10 +40,21 @@ sudo tailscale up --authkey "$TS_AUTHKEY" --accept-routes --hostname=cursor-clou
 # or interactive: run `sudo tailscale up --accept-routes` and open the printed login URL
 ```
 
-Because `main.py` uses plain `requests` (not proxy-aware) and Tailscale is in userspace mode, route
-app traffic through the SOCKS proxy, e.g. run the app with
-`ALL_PROXY=socks5h://localhost:1055 HTTPS_PROXY=http://localhost:1054 HTTP_PROXY=http://localhost:1054`.
-Verify connectivity with `curl --proxy socks5h://localhost:1055 http://100.122.254.86:5000/ask`.
+Verify connectivity with
+`curl --proxy socks5h://localhost:1055 http://100.87.255.54:5000/ask -d '{"prompt":"Ahoj Jarvisi, slysis me?"}'`.
+
+Because `main.py` uses plain `requests` (not proxy-aware) and Tailscale is in userspace mode, the app
+cannot reach the Pi on its own. Easiest way to run the **unmodified** app against the real Pi: alias
+its hardcoded IP (`100.122.254.86`) to loopback and run a tiny local HTTP forwarder on
+`100.122.254.86:5000` that relays each request to `http://100.87.255.54:5000` through the SOCKS proxy
+(`requests` + `proxies={"http": "socks5h://localhost:1055"}`). The app then talks to the forwarder,
+which reaches the Pi over Tailscale — no code change and no proxy env vars needed.
+
+**Latency gotcha:** the Pi runs a local LLM. Most queries take ~25 s, but `main.py` uses a **10 s
+timeout** (`requests.post(..., timeout=10)`), so slow answers show `Server je offline.` even though
+the Pi is reachable. Only fast-path prompts (greetings / wake phrases such as
+`Ahoj Jarvisi, slysis me?` → `Ano, pane, funguju.`) return within the app's timeout. Give any local
+forwarder a generous timeout (e.g. 90 s).
 
 If you only need to exercise the send→response flow **without** the real Pi, alias the IP to
 loopback and run a tiny stand-in server that answers `POST /ask` with `{"response": "..."}`:
